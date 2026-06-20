@@ -3,13 +3,14 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
-<title>Simplex GO</title>
+<title>Flowcation</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" />
 <style>
   :root{
     --gold:#ffd24a; --gold2:#ffb300; --bg:#0a0d12; --card:rgba(18,22,28,.86);
     --card2:rgba(28,33,41,.92); --txt:#eef2f6; --sub:#9fb0c0; --line:rgba(255,255,255,.08);
     --food:#ff6b6b; --shop:#4dd2ff; --fuel:#7cf08a; --land:#c08bff; --hotel:#ffa552;
+    --alt:#6b86a6;
   }
   *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
   html,body{margin:0;height:100%;background:var(--bg);color:var(--txt);
@@ -21,13 +22,34 @@
   #top{top:env(safe-area-inset-top,8px);left:8px;right:8px;display:flex;flex-direction:column;gap:8px}
   .searchrow{display:flex;gap:8px;background:var(--card);backdrop-filter:blur(14px);
     border:1px solid var(--line);border-radius:16px;padding:8px;box-shadow:0 8px 30px rgba(0,0,0,.45)}
-  #q{flex:1;min-width:0;background:rgba(255,255,255,.06);border:1px solid var(--line);
+  .searchwrap{flex:1;min-width:0;position:relative}
+  #q{width:100%;min-width:0;background:rgba(255,255,255,.06);border:1px solid var(--line);
     color:var(--txt);font-size:16px;padding:12px 14px;border-radius:12px;outline:none}
   #q::placeholder{color:var(--sub)}
   .btn{border:none;cursor:pointer;font-weight:700;border-radius:12px;font-size:15px;
     padding:12px 16px;color:#1a1300;background:linear-gradient(180deg,var(--gold),var(--gold2));white-space:nowrap}
   .btn.alt{background:var(--card2);color:var(--txt);border:1px solid var(--line)}
   .btn:active{transform:scale(.96)}
+
+  /* autocomplete dropdown */
+  #ac{position:absolute;top:calc(100% + 6px);left:0;right:0;z-index:1200;
+    background:var(--card2);border:1px solid var(--line);border-radius:14px;overflow:hidden;
+    box-shadow:0 12px 36px rgba(0,0,0,.6);display:none}
+  #ac.show{display:block}
+  .acitem{padding:11px 14px;font-size:14px;cursor:pointer;border-bottom:1px solid var(--line);
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .acitem:last-child{border-bottom:none}
+  .acitem:hover,.acitem.on{background:rgba(255,210,74,.14)}
+  .acitem .sub{display:block;font-size:12px;color:var(--sub);overflow:hidden;text-overflow:ellipsis}
+
+  /* saved places chips row */
+  #saved{display:flex;gap:8px;overflow-x:auto;-webkit-overflow-scrolling:touch;padding-bottom:2px}
+  #saved::-webkit-scrollbar{display:none}
+  .sav{flex:0 0 auto;display:flex;align-items:center;gap:6px;background:var(--card);border:1px solid var(--line);
+    color:var(--txt);padding:8px 12px;border-radius:999px;font-size:13px;font-weight:600;cursor:pointer;backdrop-filter:blur(10px)}
+  .sav.set{background:linear-gradient(180deg,rgba(255,210,74,.22),rgba(255,179,0,.18));border-color:rgba(255,210,74,.4)}
+  .sav .mini{font-size:11px;color:var(--sub);font-weight:600;border-left:1px solid var(--line);padding-left:6px;margin-left:2px}
+  .sav.recent{background:var(--card2)}
 
   /* category chips */
   #chips{display:flex;gap:8px;overflow-x:auto;padding-bottom:2px;-webkit-overflow-scrolling:touch}
@@ -40,6 +62,7 @@
   #status{align-self:flex-start;max-width:100%;font-size:13px;color:var(--sub);
     background:var(--card);border:1px solid var(--line);border-radius:10px;padding:6px 10px;backdrop-filter:blur(10px)}
   #status.err{color:#ffb4b4;border-color:rgba(255,80,80,.4)}
+  #status.ok{color:#bff7c5;border-color:rgba(124,240,138,.4)}
 
   /* right side controls */
   #side{right:10px;bottom:calc(env(safe-area-inset-bottom,10px) + 250px);display:flex;flex-direction:column;gap:10px}
@@ -59,7 +82,17 @@
   .navhead .meta{font-size:13px;color:var(--sub)}
   .navhead .x{margin-left:auto;background:var(--card2);border:1px solid var(--line);color:var(--txt);
     border-radius:10px;padding:8px 12px;font-size:14px;cursor:pointer}
-  #steps{max-height:170px;overflow-y:auto;padding:6px 8px}
+  .navactions{display:flex;gap:8px;padding:8px 10px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+  .navactions .btn{padding:8px 12px;font-size:13px}
+  /* alternate route selector */
+  #altrow{display:none;gap:8px;padding:8px 10px;border-bottom:1px solid var(--line);overflow-x:auto;-webkit-overflow-scrolling:touch}
+  #altrow::-webkit-scrollbar{display:none}
+  .altpick{flex:0 0 auto;background:var(--card2);border:1px solid var(--line);color:var(--txt);
+    padding:7px 12px;border-radius:12px;font-size:12px;font-weight:600;cursor:pointer}
+  .altpick .em{font-weight:800;color:var(--txt);display:block;font-size:13px}
+  .altpick.on{background:linear-gradient(180deg,var(--gold),var(--gold2));color:#1a1300;border-color:transparent}
+  .altpick.on .em{color:#1a1300}
+  #steps{max-height:150px;overflow-y:auto;padding:6px 8px}
   .step{display:flex;gap:10px;align-items:flex-start;padding:9px 10px;border-radius:12px;margin:3px 0}
   .step.next{background:rgba(255,210,74,.14);border:1px solid rgba(255,210,74,.4)}
   .step .ico{font-size:18px;width:26px;text-align:center;flex:0 0 auto}
@@ -74,6 +107,14 @@
   .ssaddr{font-size:16px;font-weight:800;color:var(--gold);letter-spacing:.3px;word-break:break-all}
   .sscoord{font-size:12px;color:var(--sub);margin-top:2px}
   .ssnote{font-size:11px;color:var(--sub);margin-top:4px;opacity:.8}
+
+  /* toast */
+  #toast{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom,10px) + 270px);
+    z-index:2000;background:var(--card2);border:1px solid var(--line);color:var(--txt);
+    padding:10px 16px;border-radius:14px;font-size:14px;font-weight:600;box-shadow:0 10px 30px rgba(0,0,0,.6);
+    display:none;max-width:90%}
+  #toast.show{display:block;animation:pop .25s ease}
+  @keyframes pop{from{transform:translateX(-50%) scale(.9);opacity:0}to{transform:translateX(-50%) scale(1);opacity:1}}
 
   /* leaflet popup theming */
   .leaflet-popup-content-wrapper{background:var(--card2);color:var(--txt);border-radius:14px;border:1px solid var(--line)}
@@ -92,6 +133,7 @@
 
   .poi-dot{width:14px;height:14px;border-radius:50%;border:2px solid rgba(255,255,255,.85);box-shadow:0 1px 4px rgba(0,0,0,.6)}
   .dest-pin{font-size:30px;filter:drop-shadow(0 3px 4px rgba(0,0,0,.6))}
+  .stop-pin{font-size:26px;filter:drop-shadow(0 3px 4px rgba(0,0,0,.6))}
 </style>
 </head>
 <body>
@@ -99,9 +141,13 @@
 
 <div id="top" class="panel">
   <div class="searchrow">
-    <input id="q" type="search" placeholder="Search a place or address" autocomplete="off" />
+    <div class="searchwrap">
+      <input id="q" type="search" placeholder="Search a place or address" autocomplete="off" />
+      <div id="ac"></div>
+    </div>
     <button id="go" class="btn">GO</button>
   </div>
+  <div id="saved"></div>
   <div id="chips">
     <button class="chip" data-cat="food">🍔 Food</button>
     <button class="chip" data-cat="shops">🛍️ Shops</button>
@@ -109,7 +155,7 @@
     <button class="chip" data-cat="land">📷 Landmarks</button>
     <button class="chip" data-cat="hotel">🏨 Hotels</button>
   </div>
-  <div id="status">Starting Simplex GO…</div>
+  <div id="status">Starting Flowcation…</div>
 </div>
 
 <div id="side" class="panel">
@@ -117,6 +163,8 @@
   <button id="mute" class="iconbtn" title="Mute voice">🔊</button>
   <button id="streetMe" class="iconbtn" title="Street view here">👁️</button>
 </div>
+
+<div id="toast"></div>
 
 <div id="dock" class="panel">
   <div id="nav">
@@ -128,6 +176,11 @@
       <div class="meta" id="navTo" style="max-width:46%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></div>
       <button class="x" id="navClose">Clear</button>
     </div>
+    <div id="altrow"></div>
+    <div class="navactions">
+      <button class="btn alt" id="addStop">➕ Add stop</button>
+      <button class="btn alt" id="shareTrip">🔗 Share</button>
+    </div>
     <div id="steps"></div>
   </div>
 
@@ -136,7 +189,7 @@
     <div class="ssinfo">
       <div class="ssaddr" id="ssAddr">SS-5000000:—</div>
       <div class="sscoord" id="ssCoord">lat —, lon —</div>
-      <div class="ssnote">Simplex Spiral · you are on the spiral</div>
+      <div class="ssnote">Flow Address · you are on the spiral</div>
     </div>
   </div>
 </div>
@@ -161,9 +214,20 @@ L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
 
 /* ---------- status helper ---------- */
 const statusEl = document.getElementById('status');
-function setStatus(msg, isErr){
+function setStatus(msg, kind){
   statusEl.textContent = msg;
-  statusEl.classList.toggle('err', !!isErr);
+  statusEl.classList.toggle('err', kind==='err');
+  statusEl.classList.toggle('ok', kind==='ok');
+}
+
+/* ---------- toast helper ---------- */
+let toastTimer=null;
+function toast(msg){
+  const t=document.getElementById('toast');
+  t.textContent=msg;
+  t.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer=setTimeout(()=>t.classList.remove('show'), 2600);
 }
 
 /* ---------- voice ---------- */
@@ -211,7 +275,7 @@ function updateMe(lat, lon, acc){
 
 function startGeo(){
   if(!('geolocation' in navigator)){
-    setStatus('Geolocation unavailable. Tap the map to set your position.', true);
+    setStatus('Geolocation unavailable. Tap the map to set your position.', 'err');
     enableTapToSet();
     return;
   }
@@ -222,7 +286,7 @@ function startGeo(){
       setStatus('Live location active.');
     },
     (err)=>{
-      setStatus('Location denied/failed ('+err.message+'). Tap the map to set your position.', true);
+      setStatus('Location denied/failed ('+err.message+'). Tap the map to set your position.', 'err');
       enableTapToSet();
     },
     { enableHighAccuracy:true, maximumAge:2000, timeout:15000 }
@@ -233,6 +297,7 @@ function enableTapToSet(){
   if(tapToSet) return;
   tapToSet = true;
   map.on('click', (e)=>{
+    if(addingStop) return; // don't override stop-placement mode
     updateMe(e.latlng.lat, e.latlng.lng, 0);
     setStatus('Position set manually. Tap elsewhere to move it.');
   });
@@ -261,14 +326,16 @@ document.getElementById('streetMe').addEventListener('click', ()=>{
   else setStatus('No position to view yet.');
 });
 
-/* ---------- spiral mini visualization ---------- */
+/* ---------- spiral mini visualization (Flow Address) ---------- */
 const ssAddrEl = document.getElementById('ssAddr');
 const ssCoordEl = document.getElementById('ssCoord');
 const ssCanvas = document.getElementById('ssCanvas');
 const ssCtx = ssCanvas.getContext('2d');
+let currentFlowAddr = 'SS-'+N+':#—';
 function updateSpiral(lat, lon){
   const i = spAddress(lat, lon, N);
-  ssAddrEl.textContent = 'SS-'+N+':#'+i;
+  currentFlowAddr = 'SS-'+N+':#'+i;
+  ssAddrEl.textContent = currentFlowAddr;
   ssCoordEl.textContent = 'lat '+lat.toFixed(5)+', lon '+lon.toFixed(5);
   drawSpiral(i);
 }
@@ -298,7 +365,6 @@ function drawSpiral(i){
   ssCtx.arc(dx,dy,3.5,0,2*Math.PI);
   ssCtx.fill();
   ssCtx.beginPath();
-  ssCtx.strokeStyle='var(--gold)';
   ssCtx.strokeStyle='#ffd24a';
   ssCtx.lineWidth=2;
   ssCtx.arc(dx,dy,6,0,2*Math.PI);
@@ -306,9 +372,18 @@ function drawSpiral(i){
 }
 drawSpiral(0);
 
-/* ---------- search + routing ---------- */
-let destMarker = null, routeLine = null, routeSteps = [], nextStepIdx = 0, destPt = null;
+/* ---------- search + routing state ---------- */
+let destMarker = null, routeLine = null, routeSteps = [], nextStepIdx = 0, destPt = null, destLabel = '';
+let altLines = [];          // dimmed alternate polylines
+let allRoutes = [];         // OSRM routes array
+let selectedRouteIdx = 0;
+let stopPt = null;          // intermediate waypoint {lat,lon}
+let stopMarker = null;
 
+function escapeHtml(s){ return (s+'').replace(/[&<>"']/g, c=>({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c])); }
+function jsStr(s){ return (s+'').replace(/\\/g,'\\\\').replace(/'/g,"\\'").replace(/"/g,'&quot;'); }
+
+/* ---------- geocoding ---------- */
 async function geocode(text){
   const url='https://nominatim.openstreetmap.org/search?format=json&limit=1&q='+encodeURIComponent(text);
   const res=await fetch(url, { headers:{ 'Accept':'application/json' } });
@@ -318,54 +393,261 @@ async function geocode(text){
   return { lat:parseFloat(data[0].lat), lon:parseFloat(data[0].lon), name:data[0].display_name };
 }
 
-async function routeTo(dlat, dlon, label){
-  if(!me){ setStatus('No starting position yet. Enable location or tap the map.', true); return; }
+/* ---------- autocomplete (Nominatim, limit 5, debounced ~350ms) ---------- */
+const qEl = document.getElementById('q');
+const acEl = document.getElementById('ac');
+let acTimer=null, acAbort=null, acItems=[], acIndex=-1;
+
+function closeAc(){ acEl.classList.remove('show'); acEl.innerHTML=''; acItems=[]; acIndex=-1; }
+function renderAc(items){
+  acItems=items; acIndex=-1;
+  if(!items.length){ closeAc(); return; }
+  acEl.innerHTML='';
+  items.forEach((it,idx)=>{
+    const div=document.createElement('div');
+    div.className='acitem';
+    const parts=it.display_name.split(',');
+    const head=parts.shift().trim();
+    div.innerHTML='<div>'+escapeHtml(head)+'</div><span class="sub">'+escapeHtml(parts.join(',').trim())+'</span>';
+    div.addEventListener('click', ()=>{ chooseAc(idx); });
+    acEl.appendChild(div);
+  });
+  acEl.classList.add('show');
+}
+function chooseAc(idx){
+  const it=acItems[idx]; if(!it) return;
+  qEl.value=it.display_name.split(',')[0].trim();
+  closeAc();
+  const label=it.display_name.split(',')[0].trim();
+  setStatus('Found: '+it.display_name);
+  routeTo(parseFloat(it.lat), parseFloat(it.lon), label, it.display_name);
+}
+async function fetchAc(text){
+  try{
+    if(acAbort) acAbort.abort();
+    acAbort=new AbortController();
+    const url='https://nominatim.openstreetmap.org/search?format=json&limit=5&addressdetails=0&q='+encodeURIComponent(text);
+    const res=await fetch(url, { headers:{ 'Accept':'application/json' }, signal:acAbort.signal });
+    if(!res.ok) throw new Error('HTTP '+res.status);
+    const data=await res.json();
+    renderAc(Array.isArray(data)?data:[]);
+  }catch(e){
+    if(e.name==='AbortError') return;
+    closeAc();
+    setStatus('Suggestions failed: '+e.message, 'err');
+  }
+}
+qEl.addEventListener('input', ()=>{
+  const text=qEl.value.trim();
+  clearTimeout(acTimer);
+  if(text.length<3){ closeAc(); return; }
+  acTimer=setTimeout(()=>fetchAc(text), 350);
+});
+qEl.addEventListener('keydown', (e)=>{
+  if(acEl.classList.contains('show') && acItems.length){
+    if(e.key==='ArrowDown'){ e.preventDefault(); acIndex=Math.min(acIndex+1,acItems.length-1); highlightAc(); return; }
+    if(e.key==='ArrowUp'){ e.preventDefault(); acIndex=Math.max(acIndex-1,0); highlightAc(); return; }
+    if(e.key==='Enter'){ if(acIndex>=0){ e.preventDefault(); chooseAc(acIndex); return; } }
+    if(e.key==='Escape'){ closeAc(); return; }
+  }
+  if(e.key==='Enter'){ doSearch(); }
+});
+function highlightAc(){
+  [...acEl.children].forEach((c,i)=>c.classList.toggle('on', i===acIndex));
+}
+document.addEventListener('click', (e)=>{
+  if(!acEl.contains(e.target) && e.target!==qEl) closeAc();
+});
+
+/* ---------- saved places + recents (localStorage) ---------- */
+const LS_SAVED='flowcation.saved.v1';      // {home:{lat,lon,name}, work:{...}}
+const LS_RECENT='flowcation.recent.v1';    // [{lat,lon,name,t}]
+function lsGet(k,def){ try{ const v=localStorage.getItem(k); return v?JSON.parse(v):def; }catch(e){ return def; } }
+function lsSet(k,v){ try{ localStorage.setItem(k,JSON.stringify(v)); }catch(e){ /* storage blocked */ } }
+
+function getSaved(){ const s=lsGet(LS_SAVED, {}); return (s && typeof s==='object')?s:{}; }
+function getRecents(){ const r=lsGet(LS_RECENT, []); return Array.isArray(r)?r:[]; }
+function addRecent(lat,lon,name){
+  if(typeof lat!=='number'||typeof lon!=='number') return;
+  let r=getRecents().filter(x=>!(Math.abs(x.lat-lat)<1e-5 && Math.abs(x.lon-lon)<1e-5));
+  r.unshift({ lat, lon, name:(name||'Destination'), t:Date.now() });
+  r=r.slice(0,5);
+  lsSet(LS_RECENT, r);
+  renderSaved();
+}
+function saveSlot(slot){
+  if(!destPt){ setStatus('Route somewhere first, then save it as '+slot+'.', 'err'); return; }
+  const s=getSaved();
+  s[slot]={ lat:destPt.lat, lon:destPt.lon, name:destLabel||slot };
+  lsSet(LS_SAVED, s);
+  renderSaved();
+  toast(slot.charAt(0).toUpperCase()+slot.slice(1)+' saved');
+  setStatus('Saved current destination as '+slot+'.', 'ok');
+}
+function goSlot(slot){
+  const s=getSaved();
+  const p=s[slot];
+  if(!p){ setStatus('No '+slot+' saved yet. Route somewhere, then hold the '+slot+' chip to save.', 'err'); return; }
+  qEl.value=(p.name||'').split(',')[0];
+  setStatus('Navigating to '+slot+'…');
+  routeTo(p.lat, p.lon, (p.name||slot).split(',')[0], p.name);
+}
+
+const savedEl=document.getElementById('saved');
+function renderSaved(){
+  const s=getSaved();
+  const recents=getRecents();
+  savedEl.innerHTML='';
+  // Home + Work quick-save / quick-go (tap = go or set; hold = (re)save current dest)
+  [['home','🏠','Home'],['work','💼','Work']].forEach(([slot,icon,lbl])=>{
+    const has=!!s[slot];
+    const chip=document.createElement('button');
+    chip.className='sav'+(has?' set':'');
+    chip.innerHTML=icon+' '+lbl+(has?'<span class="mini">go</span>':'<span class="mini">set</span>');
+    let pressTimer=null, longPressed=false;
+    const startPress=()=>{ longPressed=false; pressTimer=setTimeout(()=>{ longPressed=true; saveSlot(slot); }, 600); };
+    const endPress=()=>{ clearTimeout(pressTimer); };
+    chip.addEventListener('mousedown', startPress);
+    chip.addEventListener('touchstart', startPress, {passive:true});
+    chip.addEventListener('mouseup', endPress);
+    chip.addEventListener('mouseleave', endPress);
+    chip.addEventListener('touchend', endPress);
+    chip.addEventListener('click', ()=>{
+      if(longPressed){ longPressed=false; return; } // long-press already saved
+      if(has) goSlot(slot); else saveSlot(slot);
+    });
+    savedEl.appendChild(chip);
+  });
+  // Recent destinations (short list)
+  recents.forEach(r=>{
+    const chip=document.createElement('button');
+    chip.className='sav recent';
+    const short=(r.name||'Destination').split(',')[0];
+    chip.innerHTML='🕘 '+escapeHtml(short.length>16?short.slice(0,15)+'…':short);
+    chip.addEventListener('click', ()=>{
+      qEl.value=short;
+      setStatus('Navigating to recent: '+short+'…');
+      routeTo(r.lat, r.lon, short, r.name);
+    });
+    savedEl.appendChild(chip);
+  });
+}
+renderSaved();
+
+/* ---------- routing (alternatives + optional waypoint) ---------- */
+async function routeTo(dlat, dlon, label, fullName){
+  if(!me){ setStatus('No starting position yet. Enable location or tap the map.', 'err'); return; }
   destPt = { lat:dlat, lon:dlon };
+  destLabel = fullName || label || '';
   setStatus('Routing…');
   try{
-    const url='https://router.project-osrm.org/route/v1/driving/'+
-      me.lon+','+me.lat+';'+dlon+','+dlat+'?overview=full&geometries=geojson&steps=true';
+    // build coordinate chain: me -> [stop] -> dest
+    let chain = me.lon+','+me.lat+';';
+    if(stopPt){ chain += stopPt.lon+','+stopPt.lat+';'; }
+    chain += dlon+','+dlat;
+    const url='https://router.project-osrm.org/route/v1/driving/'+chain+
+      '?overview=full&geometries=geojson&steps=true&alternatives=true';
     const res=await fetch(url);
     if(!res.ok) throw new Error('Router HTTP '+res.status);
     const data=await res.json();
     if(data.code!=='Ok' || !data.routes || !data.routes.length) throw new Error('No route found.');
-    const route=data.routes[0];
-    drawRoute(route, label);
+    allRoutes = data.routes.slice(0,3);
+    selectedRouteIdx = 0;
+    drawAllRoutes(label);
+    addRecent(dlat, dlon, label || (fullName||'').split(',')[0]);
   }catch(e){
-    setStatus('Routing failed: '+e.message, true);
+    setStatus('Routing failed: '+e.message, 'err');
   }
 }
 
-function drawRoute(route, label){
-  // polyline (geojson is [lon,lat] -> flip)
+function clearRouteLayers(){
+  if(routeLine){ map.removeLayer(routeLine); routeLine=null; }
+  altLines.forEach(l=>map.removeLayer(l));
+  altLines=[];
+}
+
+function drawAllRoutes(label){
+  clearRouteLayers();
+  // draw alternates first (dimmed), tappable to select
+  allRoutes.forEach((rt,idx)=>{
+    if(idx===selectedRouteIdx) return;
+    const coords=rt.geometry.coordinates.map(c=>[c[1],c[0]]);
+    const ln=L.polyline(coords, { color:'#6b86a6', weight:5, opacity:.55, lineJoin:'round', dashArray:'2 8' }).addTo(map);
+    ln.on('click', ()=>{ selectRoute(idx, label); });
+    altLines.push(ln);
+  });
+  drawSelected(label);
+  renderAltRow();
+}
+
+function drawSelected(label){
+  const route=allRoutes[selectedRouteIdx];
+  if(!route) return;
   const coords=route.geometry.coordinates.map(c=>[c[1],c[0]]);
   if(routeLine) map.removeLayer(routeLine);
-  routeLine=L.polyline(coords, { color:'#ffd24a', weight:6, opacity:.9, lineJoin:'round' }).addTo(map);
+  routeLine=L.polyline(coords, { color:'#ffd24a', weight:6, opacity:.95, lineJoin:'round' }).addTo(map);
+  routeLine.bringToFront();
 
   // destination pin
   const end=coords[coords.length-1];
   if(destMarker) map.removeLayer(destMarker);
   destMarker=L.marker(end, { icon:L.divIcon({ className:'', html:'<div class="dest-pin">📍</div>', iconSize:[30,30], iconAnchor:[15,28] }) }).addTo(map);
 
-  setFollow(false);
-  map.fitBounds(routeLine.getBounds(), { padding:[60,60] });
+  // stop pin (if any)
+  if(stopMarker){ map.removeLayer(stopMarker); stopMarker=null; }
+  if(stopPt){
+    stopMarker=L.marker([stopPt.lat,stopPt.lon], { icon:L.divIcon({ className:'', html:'<div class="stop-pin">🛑</div>', iconSize:[26,26], iconAnchor:[13,24] }) }).addTo(map);
+  }
 
-  // distance + ETA
+  setFollow(false);
+  // fit bounds across all drawn routes
+  let b=routeLine.getBounds();
+  altLines.forEach(l=>{ b=b.extend(l.getBounds()); });
+  map.fitBounds(b, { padding:[60,60] });
+
+  // distance + ETA (OSRM sums distance/duration across all legs -> combined)
   const km=(route.distance/1000);
   const min=Math.round(route.duration/60);
   document.getElementById('navDist').textContent = km>=1 ? km.toFixed(1)+' km' : Math.round(route.distance)+' m';
-  document.getElementById('navEta').textContent = min+' min · ETA '+etaClock(route.duration);
-  document.getElementById('navTo').textContent = label || '';
+  const viaTxt = stopPt ? ' · via stop' : '';
+  document.getElementById('navEta').textContent = min+' min · ETA '+etaClock(route.duration)+viaTxt;
+  document.getElementById('navTo').textContent = label || destLabel.split(',')[0] || '';
 
-  // steps
-  routeSteps = (route.legs && route.legs[0] && route.legs[0].steps) ? route.legs[0].steps : [];
+  // steps: concatenate steps across all legs (handles the waypoint)
+  routeSteps = [];
+  (route.legs||[]).forEach(leg=>{ if(leg.steps) routeSteps=routeSteps.concat(leg.steps); });
   nextStepIdx = 0;
   renderSteps();
   document.getElementById('nav').style.display='block';
 
   const first=routeSteps.length ? stepText(routeSteps[0]) : 'Head to your destination.';
-  setStatus('Route ready: '+km.toFixed(1)+' km, '+min+' min.');
+  setStatus('Route ready: '+km.toFixed(1)+' km, '+min+' min'+(stopPt?' (with 1 stop)':'')+'.', 'ok');
   speak('Starting navigation. '+first);
+}
+
+function selectRoute(idx, label){
+  if(idx===selectedRouteIdx) return;
+  selectedRouteIdx=idx;
+  drawAllRoutes(label);
+  const route=allRoutes[selectedRouteIdx];
+  const min=Math.round(route.duration/60);
+  toast('Route '+(idx+1)+' selected · '+min+' min');
+}
+
+function renderAltRow(){
+  const row=document.getElementById('altrow');
+  row.innerHTML='';
+  if(allRoutes.length<=1){ row.style.display='none'; return; }
+  row.style.display='flex';
+  allRoutes.forEach((rt,idx)=>{
+    const km=(rt.distance/1000).toFixed(1);
+    const min=Math.round(rt.duration/60);
+    const b=document.createElement('button');
+    b.className='altpick'+(idx===selectedRouteIdx?' on':'');
+    b.innerHTML='<span class="em">'+min+' min</span>'+km+' km'+(idx===0?' · main':'');
+    b.addEventListener('click', ()=>selectRoute(idx, document.getElementById('navTo').textContent));
+    row.appendChild(b);
+  });
 }
 
 function etaClock(durSec){
@@ -442,34 +724,114 @@ function maybeAdvanceStep(lat, lon){
   }
 }
 
-function escapeHtml(s){ return (s+'').replace(/[&<>"']/g, c=>({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c])); }
-
+/* ---------- search button ---------- */
 document.getElementById('go').addEventListener('click', doSearch);
-document.getElementById('q').addEventListener('keydown', (e)=>{ if(e.key==='Enter') doSearch(); });
 async function doSearch(){
+  closeAc();
   const text=document.getElementById('q').value.trim();
   if(!text){ setStatus('Type a destination first.'); return; }
   setStatus('Searching "'+text+'"…');
   try{
     const g=await geocode(text);
     setStatus('Found: '+g.name);
-    await routeTo(g.lat, g.lon, g.name.split(',')[0]);
+    await routeTo(g.lat, g.lon, g.name.split(',')[0], g.name);
   }catch(e){
-    setStatus('Search failed: '+e.message, true);
+    setStatus('Search failed: '+e.message, 'err');
   }
 }
+
+/* ---------- clear / nav close ---------- */
 document.getElementById('navClose').addEventListener('click', ()=>{
-  if(routeLine) map.removeLayer(routeLine);
-  if(destMarker) map.removeLayer(destMarker);
-  routeLine=null; destMarker=null; routeSteps=[]; nextStepIdx=0; destPt=null;
+  clearRouteLayers();
+  if(destMarker){ map.removeLayer(destMarker); destMarker=null; }
+  if(stopMarker){ map.removeLayer(stopMarker); stopMarker=null; }
+  routeSteps=[]; nextStepIdx=0; destPt=null; destLabel=''; allRoutes=[]; selectedRouteIdx=0; stopPt=null;
+  addingStop=false;
+  document.getElementById('addStop').textContent='➕ Add stop';
+  document.getElementById('altrow').style.display='none';
   document.getElementById('nav').style.display='none';
   setStatus('Route cleared.');
+});
+
+/* ---------- multi-stop: add / remove waypoint ---------- */
+let addingStop=false;
+document.getElementById('addStop').addEventListener('click', function(){
+  if(!destPt){ setStatus('Set a destination first, then add an intermediate stop.', 'err'); return; }
+  if(stopPt){
+    // remove existing stop -> re-route direct
+    stopPt=null;
+    if(stopMarker){ map.removeLayer(stopMarker); stopMarker=null; }
+    this.textContent='➕ Add stop';
+    setStatus('Stop removed. Re-routing…');
+    routeTo(destPt.lat, destPt.lon, document.getElementById('navTo').textContent, destLabel);
+    return;
+  }
+  if(addingStop){
+    addingStop=false;
+    this.textContent='➕ Add stop';
+    setStatus('Add-stop canceled.');
+    return;
+  }
+  addingStop=true;
+  this.textContent='Tap map for stop…';
+  setStatus('Tap the map to drop an intermediate stop (or tap the button again to cancel).');
+});
+
+/* unified map-click handler: stop placement takes priority, else tap-to-set position */
+map.on('click', (e)=>{
+  if(addingStop){
+    addingStop=false;
+    stopPt={ lat:e.latlng.lat, lon:e.latlng.lng };
+    document.getElementById('addStop').textContent='❌ Remove stop';
+    setStatus('Stop added. Re-routing via the stop…');
+    if(destPt) routeTo(destPt.lat, destPt.lon, document.getElementById('navTo').textContent, destLabel);
+  }
+});
+
+/* ---------- share trip / Flow Address ---------- */
+document.getElementById('shareTrip').addEventListener('click', async ()=>{
+  if(!destPt){ setStatus('Route somewhere first, then share the trip.', 'err'); return; }
+  const destName = (destLabel||'destination').split(',').slice(0,2).join(',').trim();
+  const route = allRoutes[selectedRouteIdx];
+  const min = route ? Math.round(route.duration/60) : null;
+  const geoUrl = 'https://www.openstreetmap.org/?mlat='+destPt.lat+'&mlon='+destPt.lon+'#map=16/'+destPt.lat+'/'+destPt.lon;
+  let text = 'Flowcation trip → '+destName;
+  if(stopPt) text += ' (via a stop)';
+  if(min!=null) text += '\nETA: ~'+min+' min';
+  text += '\nMy Flow Address: '+currentFlowAddr;
+  text += '\nDestination: '+destPt.lat.toFixed(5)+', '+destPt.lon.toFixed(5);
+  text += '\n'+geoUrl;
+
+  const shareData={ title:'Flowcation trip', text:text, url:geoUrl };
+  try{
+    if(navigator.share){
+      await navigator.share(shareData);
+      setStatus('Trip shared.', 'ok');
+      return;
+    }
+  }catch(e){
+    if(e && e.name==='AbortError'){ setStatus('Share canceled.'); return; }
+    // fall through to clipboard copy
+  }
+  try{
+    if(navigator.clipboard && navigator.clipboard.writeText){
+      await navigator.clipboard.writeText(text);
+    } else {
+      const ta=document.createElement('textarea');
+      ta.value=text; ta.style.position='fixed'; ta.style.opacity='0';
+      document.body.appendChild(ta); ta.select(); document.execCommand('copy'); document.body.removeChild(ta);
+    }
+    toast('Trip copied to clipboard');
+    setStatus('Trip + Flow Address copied to clipboard.', 'ok');
+  }catch(e){
+    setStatus('Share/copy failed: '+e.message, 'err');
+  }
 });
 
 /* expose for popup buttons */
 window.__routeHere=function(lat,lon,name){
   document.getElementById('q').value=name||'';
-  routeTo(lat,lon,name);
+  routeTo(lat,lon,name,name);
   map.closePopup();
 };
 window.__street=openStreet;
@@ -529,7 +891,7 @@ async function loadPOIs(cat){
     renderPOIs(cat, def.color, data.elements||[]);
     setStatus(cat+': '+(data.elements?data.elements.length:0)+' places.');
   }catch(e){
-    setStatus('POI load failed ('+cat+'): '+e.message, true);
+    setStatus('POI load failed ('+cat+'): '+e.message, 'err');
   }
 }
 
@@ -554,11 +916,10 @@ function renderPOIs(cat, color, els){
   grp.addTo(map);
   poiLayers[cat]=grp;
 }
-function jsStr(s){ return (s+'').replace(/\\/g,'\\\\').replace(/'/g,"\\'").replace(/"/g,'&quot;'); }
 
 /* ---------- kick off ---------- */
 startGeo();
-setStatus('Tip: toggle category chips, search a destination, then GO.');
+setStatus('Tip: tap a saved chip, search a destination, or toggle category chips, then GO.');
 </script>
 </body>
 </html>
