@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Simplex GO</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+  :root{ --gold:#ffd34d; --bg:#0a0d14; --card:#121826ee; --txt:#eef2fb; --dim:#93a0bb; --grn:#7ee0a8; }
+  *{box-sizing:border-box; -webkit-tap-highlight-color:transparent; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;}
+  html,body{margin:0;height:100%;background:var(--bg);color:var(--txt);overflow:hidden;}
+  #map{position:absolute;inset:0;background:var(--bg);}
+  .leaflet-control-attribution{font-size:9px;opacity:.5;}
+  /* search bar */
+  #top{position:absolute;top:0;left:0;right:0;z-index:1000;padding:10px;display:flex;gap:8px;}
+  #q{flex:1;padding:13px 14px;border:none;border-radius:12px;background:var(--card);color:var(--txt);font-size:16px;
+     backdrop-filter:blur(8px);box-shadow:0 4px 18px #0008;}
+  #q::placeholder{color:var(--dim);}
+  #go{padding:0 18px;border:none;border-radius:12px;background:var(--gold);color:#1a1407;font-weight:700;font-size:16px;}
+  /* bottom card */
+  #card{position:absolute;left:10px;right:10px;bottom:10px;z-index:1000;background:var(--card);backdrop-filter:blur(10px);
+        border-radius:16px;padding:14px 16px;box-shadow:0 6px 24px #000a;}
+  .addr{font-size:12px;color:var(--dim);}
+  .addr b{color:var(--gold);font-family:"SF Mono",ui-monospace,Menlo,monospace;letter-spacing:.3px;}
+  .nav{display:none;margin-top:10px;padding-top:10px;border-top:1px solid #ffffff15;}
+  .nav .eta{font-size:26px;font-weight:800;color:var(--grn);}
+  .nav .sub{font-size:13px;color:var(--dim);}
+  .nav .step{font-size:15px;color:var(--txt);margin-top:6px;}
+  /* recenter */
+  #rc{position:absolute;right:12px;bottom:120px;z-index:1000;width:48px;height:48px;border:none;border-radius:50%;
+      background:var(--card);color:var(--gold);font-size:22px;box-shadow:0 4px 16px #0008;}
+  #status{position:absolute;left:0;right:0;top:62px;z-index:999;text-align:center;font-size:12px;color:var(--dim);}
+</style>
+</head>
+<body>
+<div id="map"></div>
+<div id="top">
+  <input id="q" placeholder="Where to?" autocomplete="off">
+  <button id="go">GO</button>
+</div>
+<div id="status"></div>
+<button id="rc" title="Recenter">◎</button>
+<div id="card">
+  <div class="addr">SIMPLEX SPIRAL ADDRESS &nbsp;·&nbsp; <span id="res"></span></div>
+  <div style="font-size:20px;font-weight:700;margin-top:2px;"><b id="addr" style="color:var(--gold)">locating…</b></div>
+  <div class="addr" id="ll" style="margin-top:3px;"></div>
+  <div class="nav" id="nav">
+    <div class="eta"><span id="eta">—</span></div>
+    <div class="sub"><span id="dist">—</span> &nbsp;·&nbsp; <span id="dest"></span></div>
+    <div class="step" id="step"></div>
+  </div>
+</div>
+
+<script>
+// ---- Simplex Spiral address (verified to match the Python core, 12/12) -----
+const PHI=(1+Math.sqrt(5))/2, GA=2*Math.PI*(1-1/PHI), D2R=Math.PI/180, R2D=180/Math.PI;
+const N=5000000;                       // ~3 km cell radius
+function spForward(i,N){const z=1-(2*i+1)/N;const th=i*GA;const lat=Math.asin(z)*R2D;let lon=((th*R2D)%360+360)%360;if(lon>180)lon-=360;return [lat,lon];}
+function gcKm(a,b,c,d){const p1=a*D2R,p2=c*D2R,dp=(c-a)*D2R,dl=(d-b)*D2R;const h=Math.sin(dp/2)**2+Math.cos(p1)*Math.cos(p2)*Math.sin(dl/2)**2;return 6371.0088*2*Math.atan2(Math.sqrt(h),Math.sqrt(1-h));}
+function spAddress(lat,lon,N){let i0=Math.round(((1-Math.sin(lat*D2R))*N-1)/2);i0=Math.max(0,Math.min(N-1,i0));const w=Math.max(64,Math.floor(Math.sqrt(N)));const lo=Math.max(0,i0-w),hi=Math.min(N-1,i0+w);let best=lo,bd=1/0;for(let i=lo;i<=hi;i++){const p=spForward(i,N);const d=gcKm(lat,lon,p[0],p[1]);if(d<bd){bd=d;best=i;}}return best;}
+function fmtAddr(i){return "SS-"+N+":#"+i;}
+
+// ---- Map -------------------------------------------------------------------
+const map=L.map('map',{zoomControl:false}).setView([38.53,-89.99],15);
+L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
+  {maxZoom:20,attribution:'&copy; OpenStreetMap &copy; CARTO · routing OSRM'}).addTo(map);
+
+const goldIcon=L.divIcon({className:'',html:'<div style="width:18px;height:18px;border-radius:50%;background:#ffd34d;box-shadow:0 0 0 6px #ffd34d44,0 0 14px #ffae00;border:2px solid #fff8"></div>',iconSize:[18,18],iconAnchor:[9,9]});
+let me_=null, routeLine=null, follow=true, haveFix=false;
+
+function setStatus(t){document.getElementById('status').textContent=t||'';}
+
+function updateMe(lat,lon){
+  if(!me_){me_=L.marker([lat,lon],{icon:goldIcon}).addTo(map);} else {me_.setLatLng([lat,lon]);}
+  const i=spAddress(lat,lon,N);
+  document.getElementById('addr').textContent=fmtAddr(i);
+  document.getElementById('res').textContent='res '+N.toLocaleString()+' (~3 km)';
+  document.getElementById('ll').textContent=lat.toFixed(5)+', '+lon.toFixed(5);
+  if(follow) map.setView([lat,lon]);
+}
+
+// ---- Live position (device location now; dip-engine swaps in here later) ----
+if(navigator.geolocation){
+  setStatus('getting your position…');
+  navigator.geolocation.watchPosition(
+    p=>{haveFix=true;setStatus('');updateMe(p.coords.latitude,p.coords.longitude);},
+    e=>{setStatus('location blocked — tap the map to set your point'); if(!haveFix){updateMe(38.53,-89.99);}},
+    {enableHighAccuracy:true,maximumAge:1000,timeout:15000});
+} else { setStatus('no geolocation; tap map to set point'); updateMe(38.53,-89.99); }
+
+// tap to set point if location unavailable
+map.on('click',e=>{ if(!haveFix){ updateMe(e.latlng.lat,e.latlng.lng);} });
+map.on('dragstart',()=>{follow=false;});
+document.getElementById('rc').onclick=()=>{follow=true; if(me_) map.setView(me_.getLatLng(),16);};
+
+// ---- Search + route --------------------------------------------------------
+async function route(){
+  const q=document.getElementById('q').value.trim(); if(!q||!me_) return;
+  setStatus('finding "'+q+'"…');
+  try{
+    const g=await fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&q='+encodeURIComponent(q)).then(r=>r.json());
+    if(!g.length){setStatus('not found');return;}
+    const dlat=+g[0].lat, dlon=+g[0].lon, name=g[0].display_name.split(',')[0];
+    const a=me_.getLatLng();
+    const url='https://router.project-osrm.org/route/v1/driving/'+a.lng+','+a.lat+';'+dlon+','+dlat+'?overview=full&geometries=geojson&steps=true';
+    const r=await fetch(url).then(x=>x.json());
+    if(!r.routes||!r.routes.length){setStatus('no route');return;}
+    const rt=r.routes[0];
+    if(routeLine) map.removeLayer(routeLine);
+    const pts=rt.geometry.coordinates.map(c=>[c[1],c[0]]);
+    routeLine=L.polyline(pts,{color:'#ffd34d',weight:6,opacity:.95}).addTo(map);
+    L.marker([dlat,dlon]).addTo(routeLine);
+    map.fitBounds(routeLine.getBounds(),{padding:[60,60]});
+    follow=false;
+    const km=(rt.distance/1000), min=Math.round(rt.duration/60);
+    document.getElementById('nav').style.display='block';
+    document.getElementById('eta').textContent=min+' min';
+    document.getElementById('dist').textContent=km.toFixed(1)+' km';
+    document.getElementById('dest').textContent=name;
+    const steps=rt.legs[0].steps;
+    const s1=steps.find(s=>s.maneuver&&s.maneuver.type!=='depart')||steps[0];
+    const man=s1.maneuver; const road=s1.name?(' onto '+s1.name):'';
+    document.getElementById('step').textContent='Next: '+(man.modifier?man.modifier+' ':'')+(man.type)+road;
+    setStatus('');
+  }catch(err){setStatus('routing error (network)');}
+}
+document.getElementById('go').onclick=route;
+document.getElementById('q').addEventListener('keydown',e=>{if(e.key==='Enter')route();});
+</script>
+</body>
+</html>
